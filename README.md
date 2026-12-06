@@ -1,7 +1,11 @@
 # xmip-core-authenticate-jwt
 
-Authenticate by jwt: verifies a token's signature (HS256, RS256, ES256), expiry, issuer and audience. A technology of
+Authenticate by JWT (JSON Web Token): verifies a token's signature (HS256, RS256, ES256), expiry, issuer and audience. A technology of
 [xmip-core-authenticate](https://github.com/xmip-io/xmip-core-authenticate).
+
+It is inward alone: Xmip mints no token, and one it holds is presented by
+`bearer`. `xmip-service` links the `jwt` identifier, which reads the token,
+and not this verifier (open problem 33).
 
 The token and its keys are the estate's one JOSE, `xmip-core-library-jose`
 (`jose::jwt`, `jose::jwk`) — a shared secret, an RSA or a P-256 public key,
