@@ -88,43 +88,39 @@ impl Verifier {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn given(pairs: &[(&str, &str)]) -> Vec<(String, Given)> {
-        pairs
-            .iter()
-            .map(|(name, value)| ((*name).to_string(), Given::Text((*value).to_string())))
-            .collect()
-    }
+    use xcore::settings::given;
 
     #[test]
     fn the_declaration_is_sound() {
-        assert_eq!(SETTINGS.problems(), Vec::<String>::new());
+        SETTINGS.assert_sound();
     }
 
     #[test]
     fn a_configuration_without_an_issuer_or_an_audience_is_refused_in_words() {
-        let refusal = |pairs: &[(&str, &str)]| match Verifier::configured(Vec::new(), &given(pairs))
-        {
+        let refusal = |pairs: &[(String, Given)]| match Verifier::configured(Vec::new(), pairs) {
             Ok(_) => panic!("refused"),
             Err(refused) => refused.message,
         };
 
         assert_eq!(
-            refusal(&[("audience", "xmip")]),
+            refusal(&[given("audience", "xmip")]),
             "xmip-core-authenticate-jwt requires \"issuer\", and it is missing"
         );
         assert_eq!(
-            refusal(&[("issuer", "https://issuer.example")]),
+            refusal(&[given("issuer", "https://issuer.example")]),
             "xmip-core-authenticate-jwt requires \"audience\", and it is missing"
         );
         assert!(
-            refusal(&[("issuer", " "), ("audience", "xmip")]).contains("one is empty"),
+            refusal(&[given("issuer", " "), given("audience", "xmip")]).contains("one is empty"),
             "an empty issuer is no issuer"
         );
         assert!(
             Verifier::configured(
                 Vec::new(),
-                &given(&[("issuer", "https://issuer.example"), ("audience", "xmip")])
+                &[
+                    given("issuer", "https://issuer.example"),
+                    given("audience", "xmip")
+                ]
             )
             .is_ok()
         );
