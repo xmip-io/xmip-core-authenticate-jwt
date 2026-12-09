@@ -11,7 +11,7 @@ use core::time::Duration;
 
 use authenticate::AuthenticateError;
 use authenticate::claims::Expected;
-use authenticate::clock::Clock;
+use authenticate::clock::{Clock, seconds};
 use jose::jwk::{Key, KeySet};
 use xcore::settings::{Applies, Fixed, Given, Kind, Presence, Setting, Settings};
 
@@ -47,11 +47,6 @@ pub const SETTINGS: &Settings = &Settings {
         },
     ],
 };
-
-/// Whole seconds, as the capability's clock counts them.
-fn seconds(duration: Duration) -> i64 {
-    i64::try_from(duration.as_secs()).unwrap_or(i64::MAX)
-}
 
 impl Verifier {
     /// Verifies against these keys tokens `expected` names the issuer and
@@ -103,10 +98,10 @@ mod tests {
 
     #[test]
     fn a_configuration_without_an_issuer_or_an_audience_is_refused_in_words() {
-        let refusal = |pairs: &[(&str, &str)]| match Verifier::configured(Vec::new(), &given(pairs))
-        {
-            Ok(_) => panic!("refused"),
-            Err(refused) => refused.message,
+        let refusal = |pairs: &[(&str, &str)]| {
+            Verifier::configured(Vec::new(), &given(pairs))
+                .expect_err("the configuration should be refused")
+                .message
         };
 
         assert_eq!(
