@@ -18,7 +18,7 @@ use xcore::settings::{Applies, Fixed, Given, Kind, Presence, Setting, Settings};
 use crate::Verifier;
 
 /// How far a clock may be off before `exp` and `nbf` bite.
-pub const LEEWAY: Duration = Duration::from_secs(60);
+pub const LEEWAY: Duration = Duration::from_mins(1);
 
 /// The jwt authenticator's settings.
 pub const SETTINGS: &Settings = &Settings {
@@ -72,9 +72,7 @@ impl Verifier {
         keys: Vec<Key>,
         given: &[(String, Given)],
     ) -> Result<Self, AuthenticateError> {
-        let read = SETTINGS
-            .read(Applies::Receive, given)
-            .map_err(|refused| AuthenticateError::new(refused.to_string()))?;
+        let read = SETTINGS.read(Applies::Receive, given)?;
         let expected = Expected::new(read.text("issuer"), read.text("audience"))?;
         Ok(Self::new(keys, expected).with_leeway(seconds(read.duration("leeway"))))
     }
@@ -83,6 +81,7 @@ impl Verifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn given(pairs: &[(&str, &str)]) -> Vec<(String, Given)> {
         pairs
@@ -116,12 +115,12 @@ mod tests {
             refusal(&[("issuer", " "), ("audience", "xmip")]).contains("one is empty"),
             "an empty issuer is no issuer"
         );
-        assert!(
+        assert_matches!(
             Verifier::configured(
                 Vec::new(),
                 &given(&[("issuer", "https://issuer.example"), ("audience", "xmip")])
-            )
-            .is_ok()
+            ),
+            Ok(_)
         );
     }
 }

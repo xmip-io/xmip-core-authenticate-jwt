@@ -33,7 +33,7 @@ use authenticate::mechanism;
 use authenticate::{AuthenticateError, Authenticator, Conclusion};
 use context::Verified;
 use identify::Presented;
-use identify::evidence::{self, JWT_TOKEN, SCOPE};
+use identify::evidence::{JWT_TOKEN, SCOPE};
 use jose::jwk::KeySet;
 use jose::jws::Algorithm;
 use jose::jwt::Token;
@@ -98,7 +98,7 @@ impl Authenticator for Verifier {
     /// word, so it is handed to the gate here and claimed nowhere.
     fn conclude(&self, presented: &Presented) -> Result<Conclusion, AuthenticateError> {
         let token = presented
-            .proof(evidence::JWT_TOKEN)
+            .proof(JWT_TOKEN)
             .ok_or_else(|| AuthenticateError::new(format!("no {JWT_TOKEN} proof was presented")))?;
         let read = Token::read(token)?;
 
@@ -262,7 +262,7 @@ mod tests {
     }
 
     fn presented(token: &str) -> Presented {
-        Presented::passed(mechanism::jwt(), "party-x").with_proof(evidence::JWT_TOKEN, token)
+        Presented::passed(mechanism::jwt(), "party-x").with_proof(JWT_TOKEN, token)
     }
 
     #[test]
@@ -359,8 +359,8 @@ mod tests {
             &claims(NOW + 300),
             hs256(b"a-shared-secret"),
         );
-        let claim = Presented::passed(mechanism::jwt(), "someone-else")
-            .with_proof(evidence::JWT_TOKEN, token);
+        let claim =
+            Presented::passed(mechanism::jwt(), "someone-else").with_proof(JWT_TOKEN, token);
 
         let failure = verifier()
             .verify(&claim)
