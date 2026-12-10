@@ -33,7 +33,7 @@ use authenticate::mechanism;
 use authenticate::{AuthenticateError, Authenticator, Conclusion};
 use context::Verified;
 use identify::Presented;
-use identify::evidence::{self, JWT_TOKEN, SCOPE};
+use identify::evidence::{JWT_TOKEN, SCOPE};
 use jose::jwk::KeySet;
 use jose::jws::Algorithm;
 use jose::jwt::Token;
@@ -42,6 +42,7 @@ use xcore::Mechanism;
 /// The jwt authenticator: the keys the node holds and what it expects of a
 /// token's claims. The keys are the library's (`jose::jwk`), the ones `oidc`
 /// holds too.
+#[derive(Debug)]
 pub struct Verifier {
     keys: KeySet,
     expected: Expected,
@@ -97,7 +98,7 @@ impl Authenticator for Verifier {
     /// word, so it is handed to the gate here and claimed nowhere.
     fn conclude(&self, presented: &Presented) -> Result<Conclusion, AuthenticateError> {
         let token = presented
-            .proof(evidence::JWT_TOKEN)
+            .proof(JWT_TOKEN)
             .ok_or_else(|| AuthenticateError::new(format!("no {JWT_TOKEN} proof was presented")))?;
         let read = Token::read(token)?;
 
@@ -155,7 +156,8 @@ mod tests {
     }
 
     fn expected() -> Expected {
-        Expected::new("https://issuer.example", "xmip").expect("both")
+        Expected::new("https://issuer.example", "xmip")
+            .expect("an issuer and an audience should make an expectation")
     }
 
     fn verifier() -> Verifier {
@@ -174,7 +176,9 @@ mod tests {
             hs256(b"a-shared-secret"),
         );
 
-        let failure = verifier().verify(&presented(&token)).expect_err("no exp");
+        let failure = verifier()
+            .verify(&presented(&token))
+            .expect_err("a token without an expiry should be refused");
 
         assert!(failure.message.contains("carries no `exp`"), "{failure}");
     }
@@ -191,7 +195,9 @@ mod tests {
                 hs256(b"a-shared-secret"),
             );
 
-            let failure = verifier().verify(&presented(&token)).expect_err("issuer");
+            let failure = verifier()
+                .verify(&presented(&token))
+                .expect_err("a token from another issuer or none should be refused");
 
             assert!(failure.message.contains("issuer is not"), "{failure}");
         }
@@ -208,7 +214,9 @@ mod tests {
             hs256(b"a-shared-secret"),
         );
 
-        let failure = verifier().verify(&presented(&token)).expect_err("no aud");
+        let failure = verifier()
+            .verify(&presented(&token))
+            .expect_err("a token naming no audience should be refused");
 
         assert_eq!(failure.message, "the token's audience does not name 'xmip'");
     }
@@ -221,11 +229,16 @@ mod tests {
             hs256(b"a-shared-secret"),
         );
 
-        let early = verifier().verify(&presented(&token)).expect_err("early");
+        let early = verifier()
+            .verify(&presented(&token))
+            .expect_err("a token before its not-before should be refused");
         let forgiven = verifier().with_leeway(180).verify(&presented(&token));
 
         assert!(early.message.contains("not valid before"), "{early}");
-        assert_eq!(forgiven.expect("within the leeway"), Verified::Proven);
+        assert_eq!(
+            forgiven.expect("a token within the leeway should be proven"),
+            Verified::Proven
+        );
     }
 
     #[test]
@@ -238,7 +251,9 @@ mod tests {
             hs256(b"a-shared-secret"),
         );
 
-        let failure = verifier().verify(&presented(&token)).expect_err("refused");
+        let failure = verifier()
+            .verify(&presented(&token))
+            .expect_err("the token should be refused");
 
         assert_eq!(
             failure.message,
@@ -247,7 +262,7 @@ mod tests {
     }
 
     fn presented(token: &str) -> Presented {
-        Presented::passed(mechanism::jwt(), "party-x").with_proof(evidence::JWT_TOKEN, token)
+        Presented::passed(mechanism::jwt(), "party-x").with_proof(JWT_TOKEN, token)
     }
 
     #[test]
@@ -258,7 +273,9 @@ mod tests {
             hs256(b"a-shared-secret"),
         );
 
-        let verified = verifier().verify(&presented(&token)).expect("proven");
+        let verified = verifier()
+            .verify(&presented(&token))
+            .expect("the token should be proven");
 
         assert_eq!(verified, Verified::Proven);
     }
@@ -271,7 +288,9 @@ mod tests {
             &scoped,
             hs256(b"a-shared-secret"),
         );
-        let conclusion = verifier().conclude(&presented(&token)).expect("proven");
+        let conclusion = verifier()
+            .conclude(&presented(&token))
+            .expect("the token should be proven");
         assert_eq!(conclusion.learned(SCOPE), Some("orders:read orders:write"));
 
         let bare = mint(
@@ -279,7 +298,9 @@ mod tests {
             &claims(NOW + 300),
             hs256(b"a-shared-secret"),
         );
-        let conclusion = verifier().conclude(&presented(&bare)).expect("proven");
+        let conclusion = verifier()
+            .conclude(&presented(&bare))
+            .expect("the token should be proven");
         assert_eq!(conclusion.learned, [] as [(String, String); 0]);
     }
 
@@ -291,7 +312,9 @@ mod tests {
             hs256(b"another-secret"),
         );
 
-        let failure = verifier().verify(&presented(&token)).expect_err("refused");
+        let failure = verifier()
+            .verify(&presented(&token))
+            .expect_err("the token should be refused");
 
         assert!(failure.message.contains("signature does not verify"));
     }
@@ -304,7 +327,9 @@ mod tests {
             hs256(b"a-shared-secret"),
         );
 
-        let failure = verifier().verify(&presented(&token)).expect_err("refused");
+        let failure = verifier()
+            .verify(&presented(&token))
+            .expect_err("the token should be refused");
 
         assert!(failure.message.contains("expired"));
     }
@@ -320,7 +345,9 @@ mod tests {
             hs256(b"a-shared-secret"),
         );
 
-        let failure = verifier().verify(&presented(&token)).expect_err("refused");
+        let failure = verifier()
+            .verify(&presented(&token))
+            .expect_err("the token should be refused");
 
         assert!(failure.message.contains("audience"));
     }
@@ -332,10 +359,12 @@ mod tests {
             &claims(NOW + 300),
             hs256(b"a-shared-secret"),
         );
-        let claim = Presented::passed(mechanism::jwt(), "someone-else")
-            .with_proof(evidence::JWT_TOKEN, token);
+        let claim =
+            Presented::passed(mechanism::jwt(), "someone-else").with_proof(JWT_TOKEN, token);
 
-        let failure = verifier().verify(&claim).expect_err("refused");
+        let failure = verifier()
+            .verify(&claim)
+            .expect_err("the token should be refused");
 
         assert!(failure.message.contains("subject"));
     }
@@ -344,7 +373,7 @@ mod tests {
     fn a_claim_without_the_token_proof_names_what_is_missing() {
         let failure = verifier()
             .verify(&Presented::passed(mechanism::jwt(), "party-x"))
-            .expect_err("refused");
+            .expect_err("the token should be refused");
 
         assert!(failure.message.contains("jwt.token"));
     }
@@ -353,14 +382,17 @@ mod tests {
     fn an_unsigned_token_is_refused_by_its_algorithm() {
         let token = mint(r#"{"alg":"none"}"#, &claims(NOW + 300), |_| Vec::new());
 
-        let failure = verifier().verify(&presented(&token)).expect_err("refused");
+        let failure = verifier()
+            .verify(&presented(&token))
+            .expect_err("the token should be refused");
 
         assert!(failure.message.contains("'none'"));
     }
 
     #[test]
     fn an_rs256_token_verifies_with_the_rsa_public_key() {
-        let private = rsa::PrivateKey::new(&mut rand::rngs::SysRng, 2048).expect("a key");
+        let private = rsa::PrivateKey::new(&mut rand::rngs::SysRng, 2048)
+            .expect("an RSA key should generate");
         let public = rsa::PublicKey::from(&private);
         let signer = rsa::pkcs1v15::SigningKey::<rsa::sha2::Sha256>::new(private);
         let token = mint(r#"{"alg":"RS256"}"#, &claims(NOW + 300), |input| {
@@ -370,12 +402,14 @@ mod tests {
             &public,
             rsa::pkcs8::LineEnding::default(),
         )
-        .expect("pem");
-        let verifier = Verifier::new(vec![Key::rsa_pem(None, &pem).expect("a key")], expected())
-            .with_clock(|| NOW);
+        .expect("the public key should encode as PEM");
+        let key = Key::rsa_pem(None, &pem).expect("the RSA public key should read");
+        let verifier = Verifier::new(vec![key], expected()).with_clock(|| NOW);
 
         assert_eq!(
-            verifier.verify(&presented(&token)).expect("proven"),
+            verifier
+                .verify(&presented(&token))
+                .expect("the token should be proven"),
             Verified::Proven
         );
     }
@@ -396,15 +430,17 @@ mod tests {
             &public,
             p256::pkcs8::LineEnding::default(),
         )
-        .expect("pem");
+        .expect("the public key should encode as PEM");
         let verifier = Verifier::new(
-            vec![Key::p256_pem(Some("e1"), &pem).expect("a key")],
+            vec![Key::p256_pem(Some("e1"), &pem).expect("the P-256 public key should read")],
             expected(),
         )
         .with_clock(|| NOW);
 
         assert_eq!(
-            verifier.verify(&presented(&token)).expect("proven"),
+            verifier
+                .verify(&presented(&token))
+                .expect("the token should be proven"),
             Verified::Proven
         );
     }

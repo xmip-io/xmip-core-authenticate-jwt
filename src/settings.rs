@@ -11,14 +11,14 @@ use core::time::Duration;
 
 use authenticate::AuthenticateError;
 use authenticate::claims::Expected;
-use authenticate::clock::Clock;
+use authenticate::clock::{Clock, seconds};
 use jose::jwk::{Key, KeySet};
 use xcore::settings::{Applies, Fixed, Given, Kind, Presence, Setting, Settings};
 
 use crate::Verifier;
 
 /// How far a clock may be off before `exp` and `nbf` bite.
-pub const LEEWAY: Duration = Duration::from_secs(60);
+pub const LEEWAY: Duration = Duration::from_mins(1);
 
 /// The jwt authenticator's settings.
 pub const SETTINGS: &Settings = &Settings {
@@ -48,11 +48,6 @@ pub const SETTINGS: &Settings = &Settings {
     ],
 };
 
-/// Whole seconds, as the capability's clock counts them.
-fn seconds(duration: Duration) -> i64 {
-    i64::try_from(duration.as_secs()).unwrap_or(i64::MAX)
-}
-
 impl Verifier {
     /// Verifies against these keys tokens `expected` names the issuer and
     /// audience of, with the default [`LEEWAY`] and the system clock.
@@ -77,9 +72,7 @@ impl Verifier {
         keys: Vec<Key>,
         given: &[(String, Given)],
     ) -> Result<Self, AuthenticateError> {
-        let read = SETTINGS
-            .read(Applies::Receive, given)
-            .map_err(|refused| AuthenticateError::new(refused.to_string()))?;
+        let read = SETTINGS.read(Applies::Receive, given)?;
         let expected = Expected::new(read.text("issuer"), read.text("audience"))?;
         Ok(Self::new(keys, expected).with_leeway(seconds(read.duration("leeway"))))
     }
@@ -88,6 +81,7 @@ impl Verifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
     use xcore::settings::given;
 
     #[test]
@@ -97,9 +91,10 @@ mod tests {
 
     #[test]
     fn a_configuration_without_an_issuer_or_an_audience_is_refused_in_words() {
-        let refusal = |pairs: &[(String, Given)]| match Verifier::configured(Vec::new(), pairs) {
-            Ok(_) => panic!("refused"),
-            Err(refused) => refused.message,
+        let refusal = |pairs: &[(String, Given)]| {
+            Verifier::configured(Vec::new(), pairs)
+                .expect_err("the configuration should be refused")
+                .message
         };
 
         assert_eq!(
@@ -114,15 +109,15 @@ mod tests {
             refusal(&[given("issuer", " "), given("audience", "xmip")]).contains("one is empty"),
             "an empty issuer is no issuer"
         );
-        assert!(
+        assert_matches!(
             Verifier::configured(
                 Vec::new(),
                 &[
                     given("issuer", "https://issuer.example"),
                     given("audience", "xmip")
                 ]
-            )
-            .is_ok()
+            ),
+            Ok(_)
         );
     }
 }
